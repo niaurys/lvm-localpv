@@ -1,21 +1,17 @@
-# Copyright 2019-2020 The OpenEBS Authors. All rights reserved.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
+# The driver's only crypto is Go's FIPS module, so the image ships no OpenSSL at all.
+FROM alpine:3.23.5@sha256:fd791d74b68913cbb027c6546007b3f0d3bc45125f797758156952bc2d6daf40 AS build
+# OpenSSL is only pulled in via python3 (xfs_scrub_all/xfs_protofile) and busybox's ssl_client, none used by the driver.
+RUN apk add -q --no-cache --root /rootfs --initdb --keys-dir /etc/apk/keys --repositories-file /etc/apk/repositories \
+      busybox lvm2 util-linux device-mapper btrfs-progs-extra xfsprogs xfsprogs-extra e2fsprogs e2fsprogs-extra ca-certificates-bundle \
+ && apk info -q --root /rootfs -L ssl_client python3 pyc python3-pyc python3-pycache-pyc0 libssl3 libcrypto3 2>/dev/null \
+      | grep -E '^[a-z]' | sed 's|^|/rootfs/|' | xargs rm -rf \
+ && rm -rf /rootfs/usr/lib/python3* /rootfs/usr/include/python3* /rootfs/usr/lib/engines-3 /rootfs/usr/lib/ossl-modules \
+      /rootfs/etc/apk /rootfs/lib/apk /rootfs/var/cache/apk
+RUN apk add -q --no-cache scanelf \
+ && ! { find /rootfs -name 'libcrypto.so*' -o -name 'libssl.so*'; scanelf -qRn /rootfs | grep -E 'libcrypto|libssl'; } | grep .
 
-FROM alpine:3.23.5
-RUN apk add --no-cache lvm2 lvm2-extra util-linux device-mapper
-RUN apk add --no-cache btrfs-progs-extra xfsprogs xfsprogs-extra e2fsprogs e2fsprogs-extra
-RUN apk add --no-cache ca-certificates libc6-compat
+FROM scratch
+COPY --from=build /rootfs /
 
 ARG DBUILD_DATE
 ARG DBUILD_REPO_URL
